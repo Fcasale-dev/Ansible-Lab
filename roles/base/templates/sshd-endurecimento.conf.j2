@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+Port {{ base_ssh_porta }}
+PermitRootLogin {{ 'yes' if base_ssh_permitir_root else 'no' }}
+PasswordAuthentication {{ 'yes' if base_ssh_permitir_senha else 'no' }}
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+X11Forwarding no
+MaxAuthTries 3
+ClientAliveInterval 300
+ClientAliveCountMax 2

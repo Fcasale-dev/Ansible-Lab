@@ -1,0 +1,7 @@
+---
+ansible_user: ansible
+base_timezone: America/Sao_Paulo
+
+base_admin_users:
+  - name: ansible
+    chave_publica: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExemploExemploExemploExemploExemplo123 ansible@exemplo"

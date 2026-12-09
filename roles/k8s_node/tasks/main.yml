@@ -1,0 +1,118 @@
+---
+# O kubelet se recusa a iniciar com swap ativo
+- name: Desliga o swap agora
+  ansible.builtin.command: swapoff -a
+  when: ansible_facts.swaptotal_mb > 0
+  changed_when: true
+
+- name: Comenta o swap no fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '# \1'
+
+- name: Carrega os módulos do kernel no boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/k8s.conf
+    content: "overlay\nbr_netfilter\n"
+    mode: "0644"
+
+- name: Carrega os módulos agora
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - overlay
+    - br_netfilter
+
+- name: Parâmetros de rede exigidos pelo Kubernetes
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/k8s.conf
+    reload: true
+  loop:
+    - net.bridge.bridge-nf-call-iptables
+    - net.bridge.bridge-nf-call-ip6tables
+    - net.ipv4.ip_forward
+
+- name: Instala o containerd
+  ansible.builtin.package:
+    name: containerd
+    state: present
+
+- name: Cria a pasta do containerd
+  ansible.builtin.file:
+    path: /etc/containerd
+    state: directory
+    mode: "0755"
+
+- name: Gera a configuração padrão do containerd
+  ansible.builtin.shell: containerd config default > /etc/containerd/config.toml
+  args:
+    creates: /etc/containerd/config.toml
+
+# kubelet usa o driver systemd; containerd com cgroupfs causa reinícios em loop dos pods
+- name: Usa o driver de cgroup do systemd no containerd
+  ansible.builtin.replace:
+    path: /etc/containerd/config.toml
+    regexp: 'SystemdCgroup = false'
+    replace: 'SystemdCgroup = true'
+  notify: Reinicia o containerd
+
+- name: Repositório Kubernetes (Debian)
+  when: ansible_facts.os_family == "Debian"
+  block:
+    - name: Baixa a chave do repositório
+      ansible.builtin.get_url:
+        url: "https://pkgs.k8s.io/core:/stable:/v{{ k8s_node_versao }}/deb/Release.key"
+        dest: /etc/apt/keyrings/kubernetes.asc
+        mode: "0644"
+
+    - name: Adiciona o repositório
+      ansible.builtin.deb822_repository:
+        name: kubernetes
+        types: deb
+        uris: "https://pkgs.k8s.io/core:/stable:/v{{ k8s_node_versao }}/deb/"
+        suites: /
+        signed_by: /etc/apt/keyrings/kubernetes.asc
+        install_python_debian: true
+      register: k8s_node_repo
+
+    # Não pode ser handler: a instalação logo abaixo já precisa do repositório novo
+    - name: Atualiza o cache do apt  # noqa: no-handler
+      ansible.builtin.apt:
+        update_cache: true
+      when: k8s_node_repo is changed
+
+- name: Instala kubelet, kubeadm e kubectl
+  ansible.builtin.package:
+    name:
+      - kubelet
+      - kubeadm
+      - kubectl
+    state: present
+
+# Atualizar kubelet fora de um "kubeadm upgrade" quebra a compatibilidade de versão do cluster
+- name: Trava a versão dos pacotes do Kubernetes
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop:
+    - kubelet
+    - kubeadm
+    - kubectl
+  when: ansible_facts.os_family == "Debian"
+
+- name: Trava a versão dos pacotes do Kubernetes (Arch)
+  ansible.builtin.lineinfile:
+    path: /etc/pacman.conf
+    regexp: '^#?IgnorePkg'
+    insertafter: '^\[options\]'
+    line: IgnorePkg = kubelet kubeadm kubectl
+  when: ansible_facts.os_family == "Archlinux"
+
+- name: Habilita o kubelet
+  ansible.builtin.service:
+    name: kubelet
+    enabled: true

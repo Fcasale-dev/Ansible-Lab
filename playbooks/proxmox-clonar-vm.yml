@@ -1,0 +1,64 @@
+---
+# Uso: ansible-playbook playbooks/proxmox-clonar-vm.yml -e nome=web-02 -e vmid=120 --ask-vault-pass
+- name: Cria uma VM no Proxmox a partir de um template cloud-init
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all/vault.yml
+  vars:
+    proxmox_api_host: pve-01.exemplo.lan
+    proxmox_api_user: ansible@pve
+    proxmox_api_token_id: automacao
+    proxmox_no: pve-01
+    template: debian-12-cloudinit
+    storage: local-lvm
+    cpus: 2
+    memoria_mb: 2048
+    ip: dhcp
+
+  pre_tasks:
+    - name: Confere as variáveis obrigatórias
+      ansible.builtin.assert:
+        that:
+          - nome is defined
+          - vmid is defined
+        fail_msg: "Informe -e nome=... -e vmid=..."
+
+  tasks:
+    - name: Clona o template
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ proxmox_api_host }}"
+        api_user: "{{ proxmox_api_user }}"
+        api_token_id: "{{ proxmox_api_token_id }}"
+        api_token_secret: "{{ vault_proxmox_token_secret }}"
+        node: "{{ proxmox_no }}"
+        clone: "{{ template }}"
+        newid: "{{ vmid }}"
+        name: "{{ nome }}"
+        full: true
+        storage: "{{ storage }}"
+        timeout: 300
+
+    - name: Ajusta CPU, memória e rede
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ proxmox_api_host }}"
+        api_user: "{{ proxmox_api_user }}"
+        api_token_id: "{{ proxmox_api_token_id }}"
+        api_token_secret: "{{ vault_proxmox_token_secret }}"
+        node: "{{ proxmox_no }}"
+        vmid: "{{ vmid }}"
+        cores: "{{ cpus }}"
+        memory: "{{ memoria_mb }}"
+        ipconfig:
+          ipconfig0: "{{ 'ip=dhcp' if ip == 'dhcp' else 'ip=' ~ ip }}"
+        update: true
+
+    - name: Liga a VM
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ proxmox_api_host }}"
+        api_user: "{{ proxmox_api_user }}"
+        api_token_id: "{{ proxmox_api_token_id }}"
+        api_token_secret: "{{ vault_proxmox_token_secret }}"
+        node: "{{ proxmox_no }}"
+        vmid: "{{ vmid }}"
+        state: started

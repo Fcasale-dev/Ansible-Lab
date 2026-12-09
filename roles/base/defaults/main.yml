@@ -1,0 +1,10 @@
+---
+base_timezone: America/Sao_Paulo
+base_admin_users: []
+base_pacotes:
+  Debian: [openssh-server, sudo, curl, vim, htop, chrony, rsync]
+  Archlinux: [openssh, sudo, curl, vim, htop, chrony, rsync]
+base_ssh_porta: 22
+base_ssh_permitir_senha: false
+base_ssh_permitir_root: false
+base_atualizacoes_automaticas: true

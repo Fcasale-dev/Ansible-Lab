@@ -1,0 +1,11 @@
+---
+base_familia:
+  Debian:
+    servico_ssh: ssh
+    servico_chrony: chrony
+    grupo_admin: sudo
+  Archlinux:
+    servico_ssh: sshd
+    servico_chrony: chronyd
+    grupo_admin: wheel
+base_os: "{{ base_familia[ansible_facts.os_family] }}"

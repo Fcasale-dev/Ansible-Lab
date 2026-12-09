@@ -1,0 +1,4 @@
+---
+docker_pacotes:
+  Debian: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
+  Archlinux: [docker, docker-compose]

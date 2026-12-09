@@ -1,0 +1,7 @@
+---
+- name: Aplica as roles nos containers de teste
+  hosts: servidores
+  become: true
+  roles:
+    - base
+    - docker

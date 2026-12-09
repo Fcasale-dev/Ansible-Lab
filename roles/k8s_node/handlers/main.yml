@@ -1,0 +1,5 @@
+---
+- name: Reinicia o containerd
+  ansible.builtin.service:
+    name: containerd
+    state: restarted

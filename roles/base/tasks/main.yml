@@ -1,0 +1,80 @@
+---
+- name: Atualiza o cache de pacotes (Debian)
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts.os_family == "Debian"
+
+- name: Sincroniza a base de pacotes (Arch)
+  community.general.pacman:
+    update_cache: true
+  changed_when: false
+  when: ansible_facts.os_family == "Archlinux"
+
+- name: Instala pacotes base
+  ansible.builtin.package:
+    name: "{{ base_pacotes[ansible_facts.os_family] }}"
+    state: present
+
+- name: Define o fuso horário
+  community.general.timezone:
+    name: "{{ base_timezone }}"
+
+- name: Garante o serviço de horário ativo
+  ansible.builtin.service:
+    name: "{{ base_os.servico_chrony }}"
+    state: started
+    enabled: true
+
+- name: Cria os usuários administradores
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    groups: "{{ base_os.grupo_admin }}"
+    append: true
+    shell: /bin/bash
+  loop: "{{ base_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Instala a chave SSH de cada administrador
+  ansible.posix.authorized_key:
+    user: "{{ item.name }}"
+    key: "{{ item.chave_publica }}"
+    exclusive: true
+  loop: "{{ base_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Sudo sem senha para os administradores
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/90-{{ item.name }}"
+    content: "{{ item.name }} ALL=(ALL) NOPASSWD:ALL\n"
+    mode: "0440"
+    validate: visudo -cf %s
+  loop: "{{ base_admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Garante o serviço SSH ativo
+  ansible.builtin.service:
+    name: "{{ base_os.servico_ssh }}"
+    state: started
+    enabled: true
+
+# A primeira ocorrência de cada opção vale no sshd, por isso o prefixo 10-
+- name: Endurece o SSH
+  ansible.builtin.template:
+    src: sshd-endurecimento.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-endurecimento.conf
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: Reinicia o ssh
+
+# Só no Debian: no Arch (rolling release) atualizar sem supervisão costuma quebrar o sistema
+- name: Atualizações de segurança automáticas (Debian)
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+  when:
+    - base_atualizacoes_automaticas
+    - ansible_facts.os_family == "Debian"

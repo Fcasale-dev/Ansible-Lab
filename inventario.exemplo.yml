@@ -1,0 +1,28 @@
+# Copie para inventario.yml (ignorado pelo git) e ajuste os hosts.
+all:
+  children:
+    servidores:
+      hosts:
+        web-01:
+          ansible_host: 192.0.2.10
+        db-01:
+          ansible_host: 192.0.2.11
+    docker:
+      hosts:
+        web-01:
+    k8s:
+      children:
+        k8s_control:
+          hosts:
+            k8s-cp-01:
+              ansible_host: 192.0.2.20
+        k8s_workers:
+          hosts:
+            k8s-w-01:
+              ansible_host: 192.0.2.21
+            k8s-w-02:
+              ansible_host: 192.0.2.22
+    proxmox:
+      hosts:
+        pve-01:
+          ansible_host: 192.0.2.5

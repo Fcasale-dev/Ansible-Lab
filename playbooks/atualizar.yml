@@ -1,0 +1,58 @@
+---
+# Uso: ansible-playbook playbooks/atualizar.yml -l servidores [-e reiniciar=true]
+- name: Atualiza os pacotes dos servidores
+  hosts: all:!proxmox
+  become: true
+  serial: "{{ lote | default('25%') }}"
+  max_fail_percentage: 0
+  vars:
+    reiniciar: false
+
+  tasks:
+    - name: Atualiza todos os pacotes (Debian)
+      ansible.builtin.apt:
+        upgrade: dist
+        update_cache: true
+        autoremove: true
+      when: ansible_facts.os_family == "Debian"
+      register: atualizacao_deb
+
+    - name: Atualiza todos os pacotes (Arch)
+      community.general.pacman:
+        update_cache: true
+        upgrade: true
+      when: ansible_facts.os_family == "Archlinux"
+      register: atualizacao_arch
+
+    - name: Verifica se precisa reiniciar (Debian)
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: arquivo_reboot
+      when: ansible_facts.os_family == "Debian"
+
+    # No Arch, atualizar o kernel apaga os módulos do kernel em execução
+    - name: Verifica se precisa reiniciar (Arch)
+      ansible.builtin.stat:
+        path: "/usr/lib/modules/{{ ansible_facts.kernel }}"
+      register: modulos_kernel
+      when: ansible_facts.os_family == "Archlinux"
+
+    - name: Calcula a necessidade de reinício
+      ansible.builtin.set_fact:
+        precisa_reiniciar: >-
+          {{ (arquivo_reboot.stat.exists | default(false)) or
+             not (modulos_kernel.stat.exists | default(true)) }}
+
+    - name: Reinicia quando necessário e permitido
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+      when:
+        - precisa_reiniciar | bool
+        - reiniciar | bool
+
+    - name: Resumo
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}:
+          {{ 'pacotes atualizados' if (atualizacao_deb is changed or atualizacao_arch is changed) else 'já estava em dia' }};
+          {{ 'reinício pendente' if (precisa_reiniciar | bool and not reiniciar | bool) else 'sem reinício pendente' }}

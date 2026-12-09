@@ -1,0 +1,65 @@
+---
+- name: Repositório oficial (Debian)
+  when: ansible_facts.os_family == "Debian"
+  block:
+    - name: Cria a pasta de chaves do apt
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Baixa a chave do repositório Docker
+      ansible.builtin.get_url:
+        url: "https://download.docker.com/linux/{{ ansible_facts.distribution | lower }}/gpg"
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Adiciona o repositório Docker
+      ansible.builtin.deb822_repository:
+        name: docker
+        types: deb
+        uris: "https://download.docker.com/linux/{{ ansible_facts.distribution | lower }}"
+        suites: "{{ ansible_facts.distribution_release }}"
+        components: stable
+        architectures: "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"
+        signed_by: /etc/apt/keyrings/docker.asc
+        install_python_debian: true
+      register: docker_repo
+
+    # Não pode ser handler: a instalação logo abaixo já precisa do repositório novo
+    - name: Atualiza o cache do apt  # noqa: no-handler
+      ansible.builtin.apt:
+        update_cache: true
+      when: docker_repo is changed
+
+- name: Instala o Docker Engine e o plugin compose
+  ansible.builtin.package:
+    name: "{{ docker_pacotes[ansible_facts.os_family] }}"
+    state: present
+
+- name: Cria a pasta de configuração do Docker
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: "0755"
+
+# Sem limite, o log json-file do Docker cresce até encher o disco
+- name: Limita o tamanho dos logs dos containers
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: "{{ {'log-driver': 'json-file', 'log-opts': {'max-size': docker_log_max_size, 'max-file': docker_log_max_file}} | to_nice_json }}\n"
+    mode: "0644"
+  notify: Reinicia o docker
+
+- name: Inicia o Docker
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Adiciona usuários ao grupo docker
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_usuarios }}"
