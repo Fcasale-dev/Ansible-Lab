@@ -1,0 +1,9 @@
+all:
+  vars:
+    ansible_connection: community.docker.docker
+    ansible_user: root
+  children:
+    servidores:
+      hosts:
+        lab-debian12:
+        lab-arch:
