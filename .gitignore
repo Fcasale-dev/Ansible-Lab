@@ -2,3 +2,4 @@ inventario.yml
 group_vars/all/vault.yml
 *.retry
 .vault_pass*
+*.swp
